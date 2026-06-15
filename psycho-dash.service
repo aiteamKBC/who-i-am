@@ -1,0 +1,21 @@
+[Unit]
+Description=Gunicorn for psycho-dash
+After=network.target
+
+[Service]
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/psycho-dash/backend
+EnvironmentFile=/var/www/psycho-dash/backend/.env
+ExecStart=/var/www/psycho-dash/venv/bin/gunicorn \
+    --workers 3 \
+    --bind 127.0.0.1:8016 \
+    --timeout 120 \
+    --access-logfile /var/log/psycho-dash/access.log \
+    --error-logfile /var/log/psycho-dash/error.log \
+    config.wsgi:application
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
