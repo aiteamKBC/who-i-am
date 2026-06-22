@@ -186,6 +186,30 @@ def logout(request):
     return response
 
 
+@require_http_methods(['GET'])
+def dev_login(request):
+    """Dev-only: ?email=... sets auth cookie and redirects to frontend."""
+    if not settings.DEBUG:
+        from django.http import HttpResponseForbidden
+        return HttpResponseForbidden('Not available in production.')
+
+    email = (request.GET.get('email') or '').strip()
+    if not email:
+        from django.http import HttpResponseBadRequest
+        return HttpResponseBadRequest('Missing ?email= parameter.')
+
+    payload = {
+        'email':    email,
+        'name':     email.split('@')[0].replace('.', ' ').title(),
+        'azure_id': '',
+        'exp':      datetime.now(timezone.utc) + timedelta(hours=settings.JWT_EXPIRY_HOURS),
+        'iat':      datetime.now(timezone.utc),
+    }
+    token = jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm='HS256')
+    response = HttpResponseRedirect(settings.FRONTEND_URL)
+    return _set_auth_cookie(response, token)
+
+
 @api_view(['GET'])
 def me(request):
     user = request.user
@@ -193,7 +217,6 @@ def me(request):
         return Response({'detail': 'Authentication required.'}, status=401)
 
     return Response({
-        'email':    user.email,
-        'name':     user.name,
-        'is_rawan': user.is_rawan,
+        'email': user.email,
+        'name':  user.name,
     })

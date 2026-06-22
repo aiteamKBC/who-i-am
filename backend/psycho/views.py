@@ -4,8 +4,10 @@ Main API views for the psychological dashboard.
 GET  /api/dashboard/          → fetch assessment data for logged-in user
 POST /api/career-path/shown/  → record that career path was shown today
 POST /api/career-path/save/   → save AI-generated career recommendations
-POST /api/career-path/generate/ → proxy call to n8n webhook
+POST /api/career-path/generate/ → generate career recommendations via GPT
 """
+import json
+import random
 import requests as http_requests
 from datetime import datetime, timezone, date
 from types import SimpleNamespace
@@ -17,7 +19,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from .models import AssessmentScore, SelfAssessmentQuestion, SelfAssessmentQuizResponse
-from .db_utils import get_aptem_learner_by_email, get_kbc_user_by_email
+from .db_utils import get_aptem_learner_by_email, get_kbc_user_by_email, get_learner_from_aptem_db
 
 
 ASSESSMENT_FIELDS = {
@@ -190,7 +192,6 @@ def _public_user():
         email=getattr(settings, 'PUBLIC_DASHBOARD_EMAIL', 'public.dashboard@kentbusinesscollege.com'),
         name=getattr(settings, 'PUBLIC_DASHBOARD_NAME', 'KBC Learner'),
         id=getattr(settings, 'PUBLIC_DASHBOARD_LEARNER_ID', None),
-        is_rawan=getattr(settings, 'PUBLIC_DASHBOARD_IS_RAWAN', True),
     )
 
 
@@ -221,7 +222,6 @@ def _request_user(request):
             aptem_email=learner.email,
             aptem_learner_id=learner.id,
             aptem_learner_name=learner.name,
-            is_rawan=getattr(user, 'is_rawan', False),
         )
 
     if query_email and getattr(settings, 'PUBLIC_DASHBOARD_ENABLED', False):
@@ -246,12 +246,9 @@ def _resolve_aptem_learner(email: str):
         id=None,
         email=email,
         name=public_user.name if email.lower() == public_user.email.lower() else '',
-        is_rawan=public_user.is_rawan if email.lower() == public_user.email.lower() else False,
     )
-    # Prefer the KBC users database (kbc_users_data) — this is the learner record
-    # behind the "Login to Student Dashboard" redirect. Fall back to the aptem
-    # cache if KBC has no match / is not configured.
-    learner = get_kbc_user_by_email(email) or get_aptem_learner_by_email(email)
+    # Priority: AiTeamKBC aptem_auto_extracting → KBC users DB → aptem cache
+    learner = get_learner_from_aptem_db(email) or get_kbc_user_by_email(email) or get_aptem_learner_by_email(email)
     if not learner:
         fallback.aptem_email = fallback.email
         fallback.aptem_learner_id = getattr(fallback, 'id', None)
@@ -265,7 +262,6 @@ def _resolve_aptem_learner(email: str):
         aptem_email=learner.email,
         aptem_learner_id=learner.aptem_id,
         aptem_learner_name=learner.full_name or learner.email,
-        is_rawan=getattr(fallback, 'is_rawan', False),
     )
 
 
@@ -426,6 +422,10 @@ def _select_questions_for_quiz(quiz_type: str, questions):
         group_key = _label_to_key(quiz_type, question.label or '')
         grouped.setdefault(group_key, []).append(question)
 
+    # Shuffle within each group so questions differ every session
+    for group_key in grouped:
+        random.shuffle(grouped[group_key])
+
     selected = []
     for group_key in LABEL_KEY_MAP.get(quiz_type, {}).values():
         group_questions = grouped.pop(group_key, [])
@@ -538,102 +538,29 @@ def _build_learning_style_data(scores: dict):
     }
 
 
-def _dispatch_assessment_webhook(
-    *,
-    quiz_type: str,
-    assessment_type: str,
-    user,
-    response_obj: SelfAssessmentQuizResponse,
-    answer_rows: list,
-    scores: dict,
-    total_score,
-    assessment_payload: dict,
-):
-    webhook_url = getattr(settings, 'N8N_ASSESSMENT_WEBHOOK_URLS', {}).get(quiz_type, '')
-    if not webhook_url:
-        return {'sent': False, 'status': 'not_configured'}
-
-    payload = {
-        'source': 'psycho_dashboard',
-        'event': 'assessment_submitted',
-        'type': quiz_type,
-        'quiz_type': quiz_type,
-        'assessment_key': quiz_type,
-        'assessment_slug': quiz_type,
-        'quiz_link': getattr(settings, 'ASSESSMENT_QUIZ_LINKS', {}).get(quiz_type, ''),
-        'assessment_type': assessment_type,
-        'response_id': response_obj.id,
-        'submitted_at': response_obj.submitted_at.isoformat() if response_obj.submitted_at else None,
-        'learner_id': response_obj.learner_id,
-        'learner_email': response_obj.learner_email,
-        'learner_name': response_obj.learner_name,
-        'user': {
-            'email': response_obj.learner_email,
-            'name': response_obj.learner_name,
-            'learner_id': response_obj.learner_id,
-        },
-        'student': {
-            'email': response_obj.learner_email,
-            'name': response_obj.learner_name,
-            'learner_id': response_obj.learner_id,
-        },
-        'submitted_count': len(answer_rows),
-        'answers': answer_rows,
-        'question_answers': answer_rows,
-        'scores': scores,
-        'total_score': total_score,
-        'assessment_data': assessment_payload,
-    }
-
-    try:
-        resp = http_requests.post(
-            webhook_url,
-            json=payload,
-            timeout=getattr(settings, 'N8N_ASSESSMENT_WEBHOOK_TIMEOUT', 30),
-        )
-        try:
-            response_body = resp.json()
-        except ValueError:
-            response_body = resp.text[:500]
-
-        return {
-            'sent': True,
-            'ok': resp.ok,
-            'status_code': resp.status_code,
-            'response': response_body,
-        }
-    except http_requests.Timeout:
-        return {'sent': True, 'ok': False, 'error': 'timeout'}
-    except Exception as exc:
-        return {'sent': True, 'ok': False, 'error': str(exc)}
-
-
-def _build_career_gate(row: AssessmentScore | None, is_rawan: bool):
+def _build_career_gate(row: AssessmentScore | None):
     if row is None:
         completed = 0
     else:
         completed = row.count_completed()
 
     min_required = 6
+    can_show = completed >= min_required
 
-    last_shown      = row.career_path_last_shown if row else None
-    already_today   = last_shown and last_shown.date() == date.today() if last_shown else False
+    # Always return saved career data if it exists — prevents regeneration
+    saved_data   = row.career_recommendations if row else None
+    saved_skills = row.skills_to_develop if row else None
 
-    if is_rawan:
-        can_show        = True
-        already_today   = False
-        saved_data      = row.career_recommendations if row else None
-        saved_skills    = row.skills_to_develop if row else None
-    else:
-        can_show     = (completed >= min_required) and not already_today
-        saved_data   = row.career_recommendations if (row and already_today) else None
-        saved_skills = row.skills_to_develop if (row and already_today) else None
+    # Unwrap nested structure if saved in new format
+    if isinstance(saved_data, dict) and 'recommendations' in saved_data:
+        saved_skills = saved_data.get('skills_to_develop', saved_skills)
+        saved_data   = saved_data.get('recommendations')
 
     return {
         'completed':     completed,
         'minRequired':   min_required,
         'canShow':       can_show,
-        'alreadyToday':  already_today,
+        'alreadyToday':  False,
         'data':          saved_data,
         'skills':        saved_skills,
     }
@@ -662,31 +589,71 @@ def dashboard(request):
         'skills': {}, 'behaviors': {}, 'learning_style': {},
     }
 
-    career_gate = _build_career_gate(row, user.is_rawan)
+    career_gate = _build_career_gate(row)
+
+    # Show "Start New Cycle" only when ALL 13 assessments are completed
+    all_exam_fields = [
+        'wellbeing_score', 'psychological_score', 'personality_score',
+        'career_score', 'riasec_score', 'ei_score', 'work_score',
+        'cognitive_score', 'logical_score', 'knowledge_score',
+        'skills_score', 'behaviors_score', 'learning_style_score',
+    ]
+    all_done = row is not None and all(getattr(row, f, None) for f in all_exam_fields)
+    can_start_new_cycle = all_done
 
     return Response({
         'user': {
             'email':    user.email,
             'name':     user.name,
-            'is_rawan': user.is_rawan,
             'aptem_learner_id': getattr(user, 'aptem_learner_id', getattr(user, 'id', None)),
             'aptem_email': getattr(user, 'aptem_email', user.email),
             'aptem_learner_name': getattr(user, 'aptem_learner_name', user.name),
         },
-        'assessment_data': assessment_data,
-        'career_gate':     career_gate,
+        'assessment_data':    assessment_data,
+        'career_gate':        career_gate,
+        'can_start_new_cycle': can_start_new_cycle,
     })
 
 
 @api_view(['POST'])
-def career_path_shown(request):
-    """Record that career path was shown (once per day for non-rawan users)."""
+def new_assessment_cycle(request):
+    """Create a fresh assessment row and clear current scores — starts a new cycle."""
     user = _request_user(request)
     if user is None:
         return _auth_required_response()
 
-    if user.is_rawan:
-        return Response({'ok': True, 'skipped': True})
+    learner_email = (getattr(user, 'aptem_email', user.email) or user.email).strip().lower()
+    learner_id    = getattr(user, 'aptem_learner_id', getattr(user, 'id', None))
+    learner_name  = getattr(user, 'aptem_learner_name', user.name) or user.name
+
+    # Clear the AssessmentScore row so the dashboard shows blank for the new cycle
+    _ensure_assessment_scores_table()
+    score_fields_to_clear = [
+        'wellbeing_score', 'psychological_score', 'personality_score',
+        'career_score', 'riasec_score', 'ei_score', 'work_score',
+        'cognitive_score', 'logical_score', 'knowledge_score',
+        'skills_score', 'behaviors_score', 'learning_style_score',
+        'career_recommendations', 'skills_to_develop', 'career_path_last_shown',
+    ]
+    score_row, _ = AssessmentScore.objects.get_or_create(email=user.email)
+    for f in score_fields_to_clear:
+        setattr(score_row, f, None)
+    score_row.save(update_fields=score_fields_to_clear)
+
+    new_row = SelfAssessmentQuizResponse.objects.create(
+        learner_email=learner_email,
+        learner_id=learner_id,
+        learner_name=learner_name,
+    )
+    return Response({'ok': True, 'cycle_id': new_row.id})
+
+
+@api_view(['POST'])
+def career_path_shown(request):
+    """Record that career path was shown."""
+    user = _request_user(request)
+    if user is None:
+        return _auth_required_response()
 
     _ensure_assessment_scores_table()
     row, _ = AssessmentScore.objects.get_or_create(email=user.email)
@@ -704,51 +671,203 @@ def career_path_save(request):
         return _auth_required_response()
 
     data = request.data
+    career_recs  = data.get('career_recommendations')
+    skills_list  = data.get('skills_to_develop')
+    exams_used   = data.get('exams_used', [])
+    model_used   = getattr(settings, 'OPENAI_MODEL', 'gpt-4o-mini')
+
+    career_payload = {
+        'recommendations': career_recs,
+        'skills_to_develop': skills_list,
+        'generated_at': datetime.now(timezone.utc).isoformat(),
+        'exams_used': exams_used,
+        'model': model_used,
+    }
 
     _ensure_assessment_scores_table()
     row, _ = AssessmentScore.objects.get_or_create(email=user.email)
-    row.career_recommendations = data.get('career_recommendations')
-    row.skills_to_develop      = data.get('skills_to_develop')
+    row.career_recommendations = career_payload
+    row.skills_to_develop      = skills_list
     row.save(update_fields=['career_recommendations', 'skills_to_develop'])
+
+    # Also save to quiz response row — including all current exam scores
+    learner_email = (getattr(user, 'aptem_email', user.email) or user.email).strip().lower()
+    try:
+        resp_obj = SelfAssessmentQuizResponse.objects.filter(
+            learner_email=learner_email
+        ).order_by('-created_at').first()
+        if resp_obj is None:
+            resp_obj = SelfAssessmentQuizResponse.objects.create(
+                learner_email=learner_email,
+                learner_id=getattr(user, 'aptem_learner_id', getattr(user, 'id', None)),
+                learner_name=getattr(user, 'aptem_learner_name', user.name) or user.name,
+            )
+        resp_obj.career_recommendations = career_payload
+        resp_obj.skills_to_develop      = skills_list
+
+        # Snapshot all exam results from assessment_scores into the quiz response row
+        _ensure_assessment_scores_table()
+        score_row, _ = AssessmentScore.objects.get_or_create(email=user.email)
+        exam_column_map = {
+            'wellbeing':      score_row.wellbeing_score,
+            'psychological':  score_row.psychological_score,
+            'personality':    score_row.personality_score,
+            'career':         score_row.career_score,
+            'riasec':         score_row.riasec_score,
+            'ei':             score_row.ei_score,
+            'work':           score_row.work_score,
+            'cognitive':      score_row.cognitive_score,
+            'logical':        score_row.logical_score,
+            'knowledge':      score_row.knowledge_score,
+            'skills':         score_row.skills_score,
+            'behaviors':      score_row.behaviors_score,
+            'learning_style': score_row.learning_style_score,
+        }
+        update_fields = ['career_recommendations', 'skills_to_develop', 'updated_at']
+        for col, val in exam_column_map.items():
+            if val:
+                setattr(resp_obj, col, val)
+                update_fields.append(col)
+
+        resp_obj.save(update_fields=update_fields)
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).error('Failed to save career path for %s: %s', learner_email, exc)
 
     return Response({'ok': True})
 
 
+def _format_assessment_for_prompt(assessment: dict) -> str:
+    """Convert assessment data dict into a structured text block for the GPT prompt."""
+    label_names = {
+        'wellbeing':      'Wellbeing',
+        'psychological':  'Psychological Capital',
+        'personality':    'Personality (Big Five)',
+        'career':         'Career Adaptability',
+        'riasec':         'Career Interests (RIASEC)',
+        'ei':             'Emotional Intelligence',
+        'work':           'Work Values',
+        'cognitive':      'Cognitive Skills (English)',
+        'logical':        'Logical Skills (Maths)',
+        'knowledge':      'Marketing Knowledge',
+        'skills':         'Marketing Skills',
+        'behaviors':      'Professional Behaviours',
+        'learning_style': 'Learning Style',
+    }
+    lines = []
+    for key, title in label_names.items():
+        block = assessment.get(key) or {}
+        scores = block.get('scores') or {}
+        if not scores and key == 'learning_style':
+            scores = block.get('learning_styles') or {}
+        if not scores:
+            continue
+        lines.append(f'\n[{title}]')
+        for dim, val in scores.items():
+            if isinstance(val, dict):
+                mean  = val.get('mean', '')
+                level = val.get('level', '')
+                pct   = val.get('percentage', '')
+                label = dim.replace('_', ' ').title()
+                if pct:
+                    lines.append(f'  • {label}: {pct}% ({level})')
+                else:
+                    lines.append(f'  • {label}: {mean}/5 ({level})')
+            else:
+                lines.append(f'  • {dim.replace("_", " ").title()}: {val}')
+    return '\n'.join(lines) if lines else 'No assessment data available.'
+
+
 @api_view(['POST'])
 def career_path_generate(request):
-    """
-    Proxy the n8n career webhook call from backend so the webhook URL
-    is never exposed to the browser.
-    """
+    """Generate career recommendations using OpenAI GPT based on assessment data."""
     user = _request_user(request)
     if user is None:
         return _auth_required_response()
 
-    payload = {
-        'source': 'career_path',
-        'user': {
-            'email': user.email,
-            'name':  user.name,
-        },
-        'assessment': request.data.get('assessment', {}),
+    api_key = getattr(settings, 'OPENAI_API_KEY', '')
+    if not api_key:
+        return Response(
+            {'error': 'OpenAI API key is not configured.'},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    assessment = request.data.get('assessment', {})
+    assessment_text = _format_assessment_for_prompt(assessment)
+
+    system_prompt = """\
+You are an AI career advisor integrated with Font Awesome icon search.
+
+Your task is to generate personalised career role recommendations based on a learner's \
+psychometric and skills assessment results from a UK marketing higher-education programme.
+
+ASSESSMENT SCORE GUIDE:
+- All dimension scores are on a 1–5 mean scale.
+- Levels: Very Low (1.0–1.8) | Low (1.8–2.6) | Moderate (2.6–3.4) | High (3.4–4.2) | Very High (4.2–5.0)
+- Treat High and Very High dimensions as the learner's core strengths.
+- Treat Low and Very Low dimensions as development areas — do not penalise, but factor into role fit.
+- For RIASEC, the two highest-scoring types determine the learner's primary career interest code.
+- For Learning Style, the dominant style informs preferred working environment.
+
+CAREER ROLE RULES:
+- Generate EXACTLY 4 career roles. Never exceed or go below four.
+- Roles must be realistic, entry-to-mid-level, employable outcomes aligned with:
+  marketing, strategy, digital media, communications, and project coordination.
+- Roles must be appropriate for UK higher education and professional training pathways.
+- Do NOT invent seniority (e.g. no "Head of", "Director of" unless scores strongly justify it).
+- Each description: 2–3 sentences explaining why this role fits THIS learner's specific results.
+
+ICON SELECTION:
+- For each role, choose ONE official Font Awesome icon that best represents the career title.
+- Use the kebab-case identifier exactly as listed on fontawesome.com (e.g. "bullhorn", "chart-line").
+- Prefer solid style. Do NOT invent icon names.
+
+OUTPUT CONSTRAINTS (MANDATORY):
+- Output MUST be valid JSON ONLY — no markdown, no code fences, no extra text.
+- Return ONLY this exact structure:
+{
+  "career_recommendations": [
+    {
+      "title": "string",
+      "description": "string",
+      "icon": { "name": "string", "style": "solid" }
     }
+  ],
+  "skills_to_develop": ["string", "string"]
+}
+- career_recommendations: exactly 4 items.
+- skills_to_develop: 5 to 8 items, specific and actionable."""
+
+    user_prompt = (
+        f'Learner name: {user.name}\n\n'
+        f'Assessment results:\n{assessment_text}\n\n'
+        'Using the assessment results above, generate exactly 4 career role recommendations '
+        'and 5–8 skills to develop. Follow all rules in the system message exactly.'
+    )
 
     try:
-        resp = http_requests.post(
-            settings.N8N_CAREER_WEBHOOK_URL,
-            json=payload,
-            timeout=60,
+        from openai import OpenAI
+        client = OpenAI(api_key=api_key)
+        model = getattr(settings, 'OPENAI_MODEL', 'gpt-4o-mini')
+
+        completion = client.chat.completions.create(
+            model=model,
+            messages=[
+                {'role': 'system', 'content': system_prompt},
+                {'role': 'user',   'content': user_prompt},
+            ],
+            response_format={'type': 'json_object'},
+            temperature=0.7,
+            max_tokens=2000,
         )
-        resp.raise_for_status()
-        return Response(resp.json())
-    except http_requests.Timeout:
-        return Response(
-            {'error': 'Career generation timed out. Please try again.'},
-            status=status.HTTP_504_GATEWAY_TIMEOUT,
-        )
+
+        raw = completion.choices[0].message.content or '{}'
+        result = json.loads(raw)
+        return Response(result)
+
     except Exception as exc:
         return Response(
-            {'error': str(exc)},
+            {'error': f'Career generation failed: {str(exc)}'},
             status=status.HTTP_502_BAD_GATEWAY,
         )
 
@@ -804,7 +923,7 @@ def assessment_submit(request):
     if not questions:
         return Response({'error': 'No questions found for this assessment.'}, status=status.HTTP_404_NOT_FOUND)
 
-    answer_rows, scores, total_score = _build_scores_from_answers(quiz_type, questions, answers)
+    _, scores, total_score = _build_scores_from_answers(quiz_type, questions, answers)
     _ensure_assessment_scores_table()
     row, _ = AssessmentScore.objects.get_or_create(email=user.email)
 
@@ -821,48 +940,62 @@ def assessment_submit(request):
     setattr(row, field_name, payload)
     row.save(update_fields=[field_name, 'updated_at'])
 
-    response_obj = SelfAssessmentQuizResponse.objects.create(
-        learner_id=getattr(user, 'aptem_learner_id', getattr(user, 'id', None)),
-        learner_name=getattr(user, 'aptem_learner_name', user.name) or user.name,
-        learner_email=getattr(user, 'aptem_email', user.email) or user.email,
-        assessment_type=assessment_type,
-        answers={
-            'quiz_type': quiz_type,
-            'assessment_type': assessment_type,
-            'learner': {
-                'id': getattr(user, 'aptem_learner_id', getattr(user, 'id', None)),
-                'name': getattr(user, 'aptem_learner_name', user.name) or user.name,
-                'email': getattr(user, 'aptem_email', user.email) or user.email,
-            },
-            'submitted_count': len(answers),
-            'answers': answer_rows,
-        },
-        scores=scores,
-        total_score=total_score,
-    )
-    webhook_result = _dispatch_assessment_webhook(
-        quiz_type=quiz_type,
-        assessment_type=assessment_type,
-        user=user,
-        response_obj=response_obj,
-        answer_rows=answer_rows,
-        scores=scores,
-        total_score=total_score,
-        assessment_payload=payload,
-    )
-    response_obj.answers = {
-        **(response_obj.answers or {}),
-        'webhook': webhook_result,
-    }
-    response_obj.save(update_fields=['answers'])
+    learner_email = (getattr(user, 'aptem_email', user.email) or user.email).strip().lower()
+    learner_id = getattr(user, 'aptem_learner_id', getattr(user, 'id', None))
+    learner_name = getattr(user, 'aptem_learner_name', user.name) or user.name
+
+    try:
+        # Always use the latest row for this learner (supports multiple cycles)
+        response_obj = SelfAssessmentQuizResponse.objects.filter(
+            learner_email=learner_email
+        ).order_by('-created_at').first()
+        if response_obj is None:
+            response_obj = SelfAssessmentQuizResponse.objects.create(
+                learner_email=learner_email,
+                learner_id=learner_id,
+                learner_name=learner_name,
+            )
+        response_obj.learner_id = learner_id
+        response_obj.learner_name = learner_name
+
+        # Save full exam data: scores + raw answers + question details
+        # answers keys are str(q.id) — the integer PK sent by the frontend
+        question_records = [
+            {
+                'question_id':   q.question_id,
+                'label':         q.label,
+                'dimension_key': _label_to_key(quiz_type, q.label or ''),
+                'question_text': q.question_text,
+                'options':       q.options or [],
+                'answer_key':    answers.get(str(q.id)),
+                'answer_label':  next(
+                    (opt.get('label') for opt in (q.options or []) if opt.get('key') == answers.get(str(q.id))),
+                    None,
+                ),
+            }
+            for q in questions
+            if str(q.id) in answers
+        ]
+        setattr(response_obj, quiz_type, {
+            'scores':       scores,
+            'total_score':  total_score,
+            'answers':      answers,
+            'questions':    question_records,
+            'submitted_at': datetime.now(timezone.utc).isoformat(),
+        })
+        response_obj.save(update_fields=['learner_id', 'learner_name', quiz_type, 'updated_at'])
+        response_id = response_obj.id
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).error('Failed to save quiz response for %s: %s', learner_email, exc)
+        response_id = None
 
     return Response({
         'ok': True,
-        'response_id': response_obj.id,
+        'response_id': response_id,
         'quiz_link': getattr(settings, 'ASSESSMENT_QUIZ_LINKS', {}).get(quiz_type, ''),
         'scores': scores,
         'assessment_data': row.to_assessment_data(),
-        'webhook': webhook_result,
     }, status=status.HTTP_201_CREATED)
 
 

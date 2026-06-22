@@ -7,4 +7,5 @@ urlpatterns = [
     path('callback/', auth_views.oauth_callback,  name='callback'),
     path('logout/',   auth_views.logout,           name='logout'),
     path('me/',       auth_views.me,               name='me'),
+    path('dev-login/', auth_views.dev_login,        name='dev-login'),
 ]

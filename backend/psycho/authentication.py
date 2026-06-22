@@ -62,6 +62,5 @@ class JWTAuthentication(BaseAuthentication):
 
         # provide convenience attributes used across the codebase
         user.name = name or _make_name_from_user(user)
-        user.is_rawan = (getattr(user, 'email', '') or '').lower() in ('rawan@kentbusinesscollege.com',)
 
         return (user, token)

@@ -8,3 +8,4 @@ requests
 msal
 PyJWT
 gunicorn
+openai

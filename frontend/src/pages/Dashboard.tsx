@@ -1,14 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { useDashboard } from '../hooks/useDashboard';
 import { AssessmentCard } from '../components/AssessmentCard';
 import { LearningStyle } from '../components/LearningStyle';
 import { CareerPath } from '../components/CareerPath';
 import { QuizModal } from '../components/QuizModal';
+import { buildInterpretation } from '../utils/interpretation';
+import { api } from '../api/client';
 
 type ThemeMode = 'light' | 'dark';
 const THEME_STORAGE_KEY = 'psycho-dashboard-theme-v2';
 const KENT_LOGO_SRC = 'https://kentbusinesscollege.org/email-assets/logo.png';
-const DASHBOARD_CHARACTER_SRC = '/dashboard-character.png';
 
 function getInitialTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'light';
@@ -29,7 +30,6 @@ const SECTIONS = [
     blockKey: 'wellbeing' as const,
     overallKey: 'overall_wellbeing',
     quizType: 'wellbeing',
-    interpretation: 'Your wellbeing scores indicate moderate stress levels balanced by good sleep quality. Consider stress management techniques to improve your overall wellbeing.',
     scoreDefs: [
       { key: 'depression', label: 'Depression' },
       { key: 'anxiety', label: 'Anxiety' },
@@ -44,7 +44,6 @@ const SECTIONS = [
     blockKey: 'psychological' as const,
     overallKey: 'overall_psychological',
     quizType: 'psychological',
-    interpretation: 'You show strong resilience and optimism, which are valuable traits for academic success. Your hope and efficacy scores indicate room for growth in goal-setting and self-belief.',
     scoreDefs: [
       { key: 'hope', label: 'Hope' },
       { key: 'efficacy', label: 'Efficacy' },
@@ -60,7 +59,6 @@ const SECTIONS = [
     blockKey: 'personality' as const,
     overallKey: 'overall_personality',
     quizType: 'personality',
-    interpretation: 'Your personality profile shows high openness to new experiences and conscientiousness, making you well-suited for creative yet structured work.',
     scoreDefs: [
       { key: 'openness', label: 'Openness' },
       { key: 'conscientiousness', label: 'Conscientiousness' },
@@ -76,7 +74,6 @@ const SECTIONS = [
     blockKey: 'career' as const,
     overallKey: 'overall_career',
     quizType: 'career',
-    interpretation: 'You demonstrate strong career autonomy and adaptability, showing you are prepared to navigate changing work environments.',
     scoreDefs: [
       { key: 'autonomy', label: 'Career Autonomy' },
       { key: 'adaptability', label: 'Adaptability' },
@@ -91,7 +88,6 @@ const SECTIONS = [
     blockKey: 'riasec' as const,
     overallKey: 'overall_riasec',
     quizType: 'riasec',
-    interpretation: 'Your RIASEC profile shows strong interests in Social and Enterprising activities, suggesting you would excel in roles involving leadership, persuasion, and helping others.',
     scoreDefs: [
       { key: 'realistic', label: 'Realistic' },
       { key: 'investigative', label: 'Investigative' },
@@ -108,7 +104,6 @@ const SECTIONS = [
     blockKey: 'ei' as const,
     overallKey: 'overall_ei',
     quizType: 'ei',
-    interpretation: 'Your EI profile indicates strong self-awareness and relationship management skills. These strengths will serve you well in leadership roles.',
     scoreDefs: [
       { key: 'self_awareness', label: 'Self-Awareness' },
       { key: 'self_management', label: 'Self-Management' },
@@ -123,7 +118,6 @@ const SECTIONS = [
     blockKey: 'work' as const,
     overallKey: 'overall_work',
     quizType: 'work',
-    interpretation: 'Your work values profile shows a strong emphasis on achievement and independence, with a balanced appreciation for relationships and support.',
     scoreDefs: [
       { key: 'achievement', label: 'Achievement' },
       { key: 'independence', label: 'Independence' },
@@ -140,7 +134,6 @@ const SECTIONS = [
     blockKey: 'cognitive' as const,
     overallKey: 'overall_cognitive',
     quizType: 'cognitive',
-    interpretation: 'Your English and cognitive skills profile shows strong performance in critical reasoning and verbal intelligence.',
     scoreDefs: [
       { key: 'sentence_correction', label: 'Sentence Correction' },
       { key: 'critical_reasoning', label: 'Critical Reasoning' },
@@ -156,7 +149,6 @@ const SECTIONS = [
     blockKey: 'logical' as const,
     overallKey: 'overall_logical',
     quizType: 'logical',
-    interpretation: 'Your mathematical and logical reasoning abilities are well-balanced, with particular strengths in data interpretation and numerical reasoning.',
     scoreDefs: [
       { key: 'arithmetic', label: 'Arithmetic' },
       { key: 'algebra', label: 'Algebra' },
@@ -172,7 +164,6 @@ const SECTIONS = [
     blockKey: 'knowledge' as const,
     overallKey: 'overall_knowledge',
     quizType: 'knowledge',
-    interpretation: 'Your knowledge profile shows strong understanding of digital marketing and market research.',
     scoreDefs: [
       { key: 'marketing_concepts', label: 'Marketing Concepts' },
       { key: 'business_awareness', label: 'Business Awareness' },
@@ -188,7 +179,6 @@ const SECTIONS = [
     blockKey: 'skills' as const,
     overallKey: 'overall_skills',
     quizType: 'skills',
-    interpretation: 'Your skills profile demonstrates excellence in communication and campaign planning.',
     scoreDefs: [
       { key: 'campaign_planning', label: 'Campaign Planning' },
       { key: 'communication', label: 'Communication' },
@@ -204,7 +194,6 @@ const SECTIONS = [
     blockKey: 'behaviors' as const,
     overallKey: 'overall_behaviors',
     quizType: 'behaviors',
-    interpretation: 'Your behavioral profile shows exceptional creativity and innovation, with strong teamwork abilities.',
     scoreDefs: [
       { key: 'agility_adaptability', label: 'Agility & Adaptability' },
       { key: 'creativity_innovation', label: 'Creativity & Innovation' },
@@ -214,10 +203,28 @@ const SECTIONS = [
 ] as const;
 
 const TABS = [
-  { label: 'Mental Well-Being', anchor: 'mentalWellbeingSection', tone: 'navy', code: 'MW' },
-  { label: 'Psychometric & Aptitude', anchor: 'PsychologicalCapital', tone: 'gold', code: 'PA' },
-  { label: 'Knowledge, Skills & Behaviors', anchor: 'ksbs', tone: 'blue', code: 'KB' },
-];
+  {
+    label: 'Mental Well-Being',
+    anchor: 'mentalWellbeingSection',
+    tone: 'navy',
+    code: 'MW',
+    description: 'Understand wellbeing signals and support needs.',
+  },
+  {
+    label: 'Psychometric & Aptitude',
+    anchor: 'PsychologicalCapital',
+    tone: 'gold',
+    code: 'PA',
+    description: 'Explore personality, adaptability, interests, EI, and values.',
+  },
+  {
+    label: 'Knowledge, Skills & Behaviors',
+    anchor: 'ksbs',
+    tone: 'blue',
+    code: 'KB',
+    description: 'Review academic, practical, and workplace readiness.',
+  },
+] as const;
 
 const RETURN_SECTION_MAP: Record<string, string> = {
   wellbeing: 'mentalWellbeingSection',
@@ -252,11 +259,30 @@ function getLatestCompletedLabel(assessmentData: Record<string, Record<string, u
   return section?.title ?? 'Start your first assessment';
 }
 
+function getAssessmentStatus(completed: number, total: number) {
+  if (completed === 0) return 'Ready to begin';
+  if (completed >= total) return 'Complete profile';
+  return 'In progress';
+}
+
 export function Dashboard() {
   const { data, loading, error, refetch } = useDashboard();
   const [quizType, setQuizType] = useState<string | null>(null);
-  const [careerRefresh, setCareerRefresh] = useState(0);
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
+  const [cycleLoading, setCycleLoading] = useState(false);
+  const [cycleKey, setCycleKey] = useState(0);
+
+  const handleNewCycle = async () => {
+    if (!confirm('Are you sure you want to start a new assessment cycle? Your current results will be saved but you will begin fresh.')) return;
+    setCycleLoading(true);
+    try {
+      await api.startNewCycle();
+      setCycleKey(k => k + 1);
+      await refetch();
+    } finally {
+      setCycleLoading(false);
+    }
+  };
 
   const scrollTo = (id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -302,7 +328,7 @@ export function Dashboard() {
     </div>
   );
 
-  const { user, assessment_data, career_gate } = data!;
+  const { user, assessment_data, career_gate, can_start_new_cycle } = data!;
   const completedAssessments = SECTIONS.filter(item => (
     hasAssessmentData(assessment_data[item.blockKey] as unknown as Record<string, unknown>)
   )).length + (hasAssessmentData(assessment_data.learning_style as unknown as Record<string, unknown>) ? 1 : 0);
@@ -314,6 +340,34 @@ export function Dashboard() {
   const mentalSections = SECTIONS.slice(0, 1);
   const psychometricSections = SECTIONS.slice(1, 7);
   const ksbsSections = SECTIONS.slice(7);
+  const firstIncomplete = SECTIONS.find(item => (
+    !hasAssessmentData(assessment_data[item.blockKey] as unknown as Record<string, unknown>)
+  ));
+  const learningStyleComplete = hasAssessmentData(assessment_data.learning_style as unknown as Record<string, unknown>);
+  const nextAnchor = firstIncomplete?.sectionId ?? (!learningStyleComplete ? 'learningStyleSection' : 'careerPathSection');
+  const nextActionLabel = progressPercent >= 100
+    ? 'View results'
+    : completedAssessments === 0
+      ? 'Start assessment'
+      : 'Continue assessment';
+  const assessmentStatus = getAssessmentStatus(completedAssessments, totalAssessments);
+  const groupSummaries = [
+    {
+      ...TABS[0],
+      total: mentalSections.length,
+      completed: mentalSections.filter(s => hasAssessmentData(assessment_data[s.blockKey] as unknown as Record<string, unknown>)).length,
+    },
+    {
+      ...TABS[1],
+      total: psychometricSections.length,
+      completed: psychometricSections.filter(s => hasAssessmentData(assessment_data[s.blockKey] as unknown as Record<string, unknown>)).length,
+    },
+    {
+      ...TABS[2],
+      total: ksbsSections.length + 1,
+      completed: ksbsSections.filter(s => hasAssessmentData(assessment_data[s.blockKey] as unknown as Record<string, unknown>)).length + (learningStyleComplete ? 1 : 0),
+    },
+  ];
 
   return (
     <div id="psycho-dashboard">
@@ -346,40 +400,64 @@ export function Dashboard() {
         </div>
       </header>
 
+      <section className="dashboard-hero-banner">
+        <div className="container dashboard-hero-inner">
+          <h1 id="dashboard-title">Who I Am Dashboard</h1>
+          <p className="hero-tagline">Know yourself &amp; Shape your future.</p>
+          <p className="hero-tagline-sub">
+            13 AI-powered assessments that map your personality, strengths, learning style,
+            and career potential — turning your data into a personalised career prediction, built just for you.
+          </p>
+          {can_start_new_cycle && (
+            <button
+              className="new-cycle-btn"
+              type="button"
+              onClick={handleNewCycle}
+              disabled={cycleLoading}
+            >
+              {cycleLoading ? 'Starting...' : '↺ Start New Assessment Cycle'}
+            </button>
+          )}
+        </div>
+      </section>
+
       <section className="py-8">
         <div className="container dashboard-console">
-          <section className="console-header-panel">
-            <div className="console-title-copy">
-              <span className="header-eyebrow">Your Personal Learning Profile</span>
-              <h1>Who I Am Dashboard</h1>
-              <p>Review your assessment outcomes, strengths, learning preferences, and career recommendations.</p>
-            </div>
 
-            <div className="console-hero-character" aria-hidden="true">
-              <img src={DASHBOARD_CHARACTER_SRC} alt="" />
-            </div>
-          </section>
-
-          <section className="quick-links-panel console-quick-links">
+          <section className="quick-links-panel console-quick-links" aria-labelledby="quick-links-title">
             <div className="panel-title-row">
-              <h2>Quick Links</h2>
+              <div>
+                <span className="panel-kicker">Navigate your profile</span>
+                <h2 id="quick-links-title">Quick Links</h2>
+              </div>
               <span>{progressPercent}% complete</span>
             </div>
             <div className="quick-link-row">
-              {TABS.map(tab => (
-                <button
-                  key={tab.anchor}
-                  className={`quick-link ${tab.tone}`}
-                  type="button"
-                  onClick={() => scrollTo(tab.anchor)}
-                >
-                  <span aria-hidden="true">{tab.code}</span>
-                  {tab.label}
-                </button>
-              ))}
+              {groupSummaries.map(tab => {
+                const tabPercent = Math.round((tab.completed / tab.total) * 100);
+                return (
+                  <button
+                    key={tab.anchor}
+                    className={`quick-link ${tab.tone}`}
+                    type="button"
+                    onClick={() => scrollTo(tab.anchor)}
+                  >
+                    <span className="quick-link-code" aria-hidden="true">{tab.code}</span>
+                    <span className="quick-link-copy">
+                      <strong>{tab.label}</strong>
+                      <small>{tab.description}</small>
+                    </span>
+                    <span className="quick-link-progress">{tabPercent}%</span>
+                  </button>
+                );
+              })}
               <button className="quick-link green" type="button" onClick={() => scrollTo('careerPathSection')}>
-                <span aria-hidden="true">CP</span>
-                Career Path
+                <span className="quick-link-code" aria-hidden="true">CP</span>
+                <span className="quick-link-copy">
+                  <strong>Career Path</strong>
+                  <small>{career_gate.canShow ? 'Generate or review your recommendations.' : `${Math.max(career_gate.minRequired - career_gate.completed, 0)} more core assessments to unlock.`}</small>
+                </span>
+                <span className="quick-link-progress">{career_gate.completed}/{career_gate.minRequired}</span>
               </button>
             </div>
           </section>
@@ -402,6 +480,7 @@ export function Dashboard() {
                       id={s.sectionId}
                       titleTone="navy"
                       block={assessment_data[s.blockKey]}
+                      interpretation={buildInterpretation(s.quizType, assessment_data[s.blockKey])}
                       themeMode={theme}
                       onStartQuiz={setQuizType}
                     />
@@ -425,6 +504,7 @@ export function Dashboard() {
                       id={s.sectionId}
                       titleTone="gold"
                       block={assessment_data[s.blockKey]}
+                      interpretation={buildInterpretation(s.quizType, assessment_data[s.blockKey])}
                       themeMode={theme}
                       onStartQuiz={setQuizType}
                     />
@@ -448,6 +528,7 @@ export function Dashboard() {
                       id={s.sectionId}
                       titleTone="blue"
                       block={assessment_data[s.blockKey]}
+                      interpretation={buildInterpretation(s.quizType, assessment_data[s.blockKey])}
                       themeMode={theme}
                       onStartQuiz={setQuizType}
                     />
@@ -464,51 +545,60 @@ export function Dashboard() {
 
             <aside className="console-sidebar" aria-label="Learner summary">
               <article className="side-card learner-side-card">
-                <div className="side-avatar" aria-hidden="true">
-                  {user.name.split(' ').map(part => part[0]).join('').slice(0, 2).toUpperCase()}
+                <div className="learner-card-top">
+                  <div className="side-avatar" aria-hidden="true">
+                    {user.name.split(' ').map(part => part[0]).join('').slice(0, 2).toUpperCase()}
+                  </div>
+                  <span className="status-pill">Active profile</span>
                 </div>
                 <div>
                   <h2>{user.name}</h2>
                   <p>{user.email}</p>
                 </div>
-                <span className="status-pill">Active profile</span>
+                <button className="side-card-action" type="button" onClick={() => scrollTo(nextAnchor)}>
+                  {nextActionLabel}
+                </button>
               </article>
 
-              <article className="side-card">
+              <article className="side-card progress-side-card">
                 <div className="side-card-title">
                   <h2>Assessment Progress</h2>
+                  <span className="progress-status">{assessmentStatus}</span>
+                </div>
+                <div className="progress-ring" style={{ '--progress': `${progressPercent}%` } as CSSProperties}>
                   <strong>{progressPercent}%</strong>
+                  <span>{completedAssessments}/{totalAssessments}</span>
                 </div>
                 <div className="progress-track">
                   <div style={{ width: `${progressPercent}%` }} />
                 </div>
-                <p>{latestCompletedLabel}</p>
+                <p>Latest completed: <strong>{latestCompletedLabel}</strong></p>
               </article>
 
               <article className="side-card group-list-card">
                 <div className="side-card-title">
                   <h2>Assessment Groups</h2>
                 </div>
-                <button type="button" onClick={() => scrollTo('mentalWellbeingSection')}>
-                  <span className="dot navy" /> Mental Well-Being <strong>{mentalSections.length}</strong>
-                </button>
-                <button type="button" onClick={() => scrollTo('PsychologicalCapital')}>
-                  <span className="dot gold" /> Psychometric & Aptitude <strong>{psychometricSections.length}</strong>
-                </button>
-                <button type="button" onClick={() => scrollTo('ksbs')}>
-                  <span className="dot blue" /> Knowledge, Skills & Behaviors <strong>{ksbsSections.length + 1}</strong>
-                </button>
+                {groupSummaries.map(group => (
+                  <button key={group.anchor} type="button" onClick={() => scrollTo(group.anchor)}>
+                    <span className={`dot ${group.tone}`} />
+                    <span>
+                      {group.label}
+                      <small>{group.completed} of {group.total} complete</small>
+                    </span>
+                    <strong>{Math.round((group.completed / group.total) * 100)}%</strong>
+                  </button>
+                ))}
               </article>
             </aside>
           </div>
 
           <section id="careerPathSection" className="section-anchor career-section">
             <CareerPath
-              key={careerRefresh}
+              key={cycleKey}
               gate={career_gate}
               assessmentData={assessment_data}
-              isRawan={user.is_rawan}
-              onShown={() => setCareerRefresh(r => r + 1)}
+              onShown={() => void refetch()}
             />
           </section>
         </div>

@@ -42,11 +42,11 @@ export interface CareerItem {
 export interface DashboardUser {
   email:    string;
   name:     string;
-  is_rawan: boolean;
 }
 
 export interface DashboardResponse {
-  user:            DashboardUser;
-  assessment_data: AssessmentData;
-  career_gate:     CareerGate;
+  user:                 DashboardUser;
+  assessment_data:      AssessmentData;
+  career_gate:          CareerGate;
+  can_start_new_cycle:  boolean;
 }

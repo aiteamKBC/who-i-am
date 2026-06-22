@@ -164,22 +164,19 @@ export function QuizModal({ quizType, onClose, onSaved }: Props) {
             </div>
 
             <div className="quiz-question">
-              <span>
-                Question {index + 1} of {questions.length}
-                {current.is_reverse_scored ? ' - reverse scored' : ''}
-              </span>
+              <span>Question {index + 1} of {questions.length}</span>
               <strong>{current.question_text}</strong>
             </div>
 
             <div className="quiz-options">
-              {current.options.map((option) => (
+              {current.options.map((option, i) => (
                 <button
                   key={`${current.id}-${option.key}`}
                   type="button"
                   className={selected === option.key ? 'selected' : ''}
                   onClick={() => handleSelect(current.id, option.key)}
                 >
-                  <span>{option.score}</span>
+                  <span>{i + 1}</span>
                   {option.label}
                 </button>
               ))}

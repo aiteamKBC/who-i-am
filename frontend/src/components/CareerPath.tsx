@@ -8,17 +8,15 @@ const CAREER_CHARACTER_SRC = '/dashboard-character.png';
 interface Props {
   gate: CareerGate;
   assessmentData: AssessmentData;
-  isRawan: boolean;
   onShown: () => void;
 }
 
-export function CareerPath({ gate, assessmentData, isRawan, onShown }: Props) {
+export function CareerPath({ gate, assessmentData, onShown }: Props) {
   const [loading, setLoading] = useState(false);
   const [careers, setCareers] = useState<CareerItem[]>(gate.data ?? []);
   const [skills, setSkills] = useState<string[]>(gate.skills ?? []);
   const [shown, setShown] = useState(!!gate.data);
   const [error, setError] = useState<string | null>(null);
-  const [btnLocked, setBtnLocked] = useState(!gate.canShow && !isRawan);
 
   const handleGenerate = async () => {
     setLoading(true);
@@ -43,13 +41,18 @@ export function CareerPath({ gate, assessmentData, isRawan, onShown }: Props) {
       setSkills(skillList);
       setShown(true);
 
-      void api.careerPathSave({ career_recommendations: list, skills_to_develop: skillList });
+      const examsUsed = Object.entries(assessmentData)
+        .filter(([, v]) => v && typeof v === 'object' && Object.keys(v as object).length > 0)
+        .map(([k]) => k);
 
-      if (!isRawan) {
-        void api.careerPathShown();
-        setBtnLocked(true);
-        onShown();
-      }
+      void api.careerPathSave({
+        career_recommendations: list,
+        skills_to_develop: skillList,
+        exams_used: examsUsed,
+      });
+
+      void api.careerPathShown();
+      onShown();
     } catch (e) {
       setError('Failed to generate career path. Please try again.');
     } finally {
@@ -57,7 +60,8 @@ export function CareerPath({ gate, assessmentData, isRawan, onShown }: Props) {
     }
   };
 
-  const btnDisabled = btnLocked || loading || (!gate.canShow && !isRawan);
+  const alreadyGenerated = careers.length > 0;
+  const btnDisabled = loading || alreadyGenerated || !gate.canShow;
   const remaining = Math.max(gate.minRequired - gate.completed, 0);
   const logo = <img src={CAREER_LOGO_SRC} alt="" />;
   const careerCharacter = <img src={CAREER_CHARACTER_SRC} alt="" />;
@@ -102,7 +106,11 @@ export function CareerPath({ gate, assessmentData, isRawan, onShown }: Props) {
           <div className="career-grid">
             {careers.map((item, index) => (
               <div key={index} className="career-card">
-                <div className="career-icon" aria-hidden="true">{logo}</div>
+                <div className="career-icon" aria-hidden="true">
+                  {item.icon?.name
+                    ? <i className={`fa-${item.icon.style ?? 'solid'} fa-${item.icon.name}`} />
+                    : logo}
+                </div>
                 <h4>{item.title}</h4>
                 <p>{item.description}</p>
               </div>

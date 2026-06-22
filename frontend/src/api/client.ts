@@ -89,7 +89,6 @@ export const api = {
       response_id: number;
       quiz_link: string;
       scores: Record<string, { mean: number; level: string }>;
-      webhook?: Record<string, unknown>;
     }>(
       '/assessment/submit/',
       {
@@ -111,11 +110,14 @@ export const api = {
   careerPathShown: () =>
     apiFetch<{ ok: boolean }>('/career-path/shown/', { method: 'POST', body: '{}' }),
 
-  careerPathSave: (payload: { career_recommendations: unknown; skills_to_develop: unknown }) =>
+  careerPathSave: (payload: { career_recommendations: unknown; skills_to_develop: unknown; exams_used?: string[] }) =>
     apiFetch<{ ok: boolean }>('/career-path/save/', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  startNewCycle: () =>
+    apiFetch<{ ok: boolean; cycle_id: number }>('/new-cycle/', { method: 'POST', body: '{}' }),
 
   careerPathGenerate: (assessment: unknown) =>
     apiFetch<unknown>('/career-path/generate/', {

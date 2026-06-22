@@ -2,10 +2,7 @@ from django.db import models
 
 
 class AssessmentScore(models.Model):
-    """
-    Mirror of wp_assessment_scores — all JSON columns stored as JSONField.
-    The 'email' field is the primary lookup key (same as WP).
-    """
+    """Stores assessment scores per learner email."""
     email = models.EmailField(unique=True, db_index=True)
 
     # Psychological assessments
@@ -67,45 +64,65 @@ class AssessmentScore(models.Model):
 
 
 class SelfAssessmentQuestion(models.Model):
-    question_id = models.TextField()
-    label = models.TextField(blank=True, null=True)
-    assessment_type = models.TextField(db_index=True)
-    question_text = models.TextField()
-    options = models.JSONField(default=list)
-    answer = models.TextField(blank=True, null=True)
-    source_created_at = models.DateTimeField(blank=True, null=True)
-    is_active = models.BooleanField(default=True, db_index=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    source_id           = models.BigIntegerField(blank=True, null=True)
+    question_id         = models.TextField()
+    label               = models.TextField(blank=True, null=True)
+    assessment_type     = models.TextField(db_index=True)
+    question_text       = models.TextField()
+    options             = models.JSONField(default=list)
+    answer_key          = models.TextField(blank=True, null=True)
+    answer_text         = models.TextField(blank=True, null=True)
+    status              = models.TextField(blank=True, null=True)
+    fix_notes           = models.JSONField(blank=True, null=True)
+    question_type       = models.TextField(blank=True, null=True)
+    scoring_mode        = models.TextField(blank=True, null=True)
+    polarity            = models.TextField(blank=True, null=True)
+    scoring_reason      = models.TextField(blank=True, null=True)
+    cleaned_by          = models.TextField(blank=True, null=True)
+    source_created_at   = models.DateTimeField(blank=True, null=True)
+    is_active           = models.BooleanField(default=True, db_index=True)
+    created_at          = models.DateTimeField(auto_now_add=True)
+    updated_at          = models.DateTimeField(auto_now=True)
 
     class Meta:
-        db_table = 'self_assessment_questions'
+        db_table = 'self_assessment_questions_clean'
+        managed  = False  # table is managed externally
         ordering = ['assessment_type', 'label', 'question_id']
-        constraints = [
-            models.UniqueConstraint(
-                fields=['assessment_type', 'question_id'],
-                name='psycho_unique_assessment_type_question',
-            )
-        ]
 
     def __str__(self):
         return f'{self.assessment_type} / {self.question_id}'
 
 
 class SelfAssessmentQuizResponse(models.Model):
-    learner_id = models.BigIntegerField(blank=True, null=True, db_index=True)
+    learner_id   = models.BigIntegerField(blank=True, null=True, db_index=True)
     learner_name = models.TextField(blank=True, null=True)
-    learner_email = models.TextField(blank=True, null=True, db_index=True)
-    assessment_type = models.TextField(db_index=True)
-    answers = models.JSONField(default=dict)
-    scores = models.JSONField(default=dict)
-    total_score = models.FloatField(blank=True, null=True)
-    submitted_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    learner_email = models.TextField(db_index=True)
+
+    # One column per assessment type
+    wellbeing      = models.JSONField(null=True, blank=True)
+    psychological  = models.JSONField(null=True, blank=True)
+    personality    = models.JSONField(null=True, blank=True)
+    career         = models.JSONField(null=True, blank=True)
+    riasec         = models.JSONField(null=True, blank=True)
+    ei             = models.JSONField(null=True, blank=True)
+    work           = models.JSONField(null=True, blank=True)
+    cognitive      = models.JSONField(null=True, blank=True)
+    logical        = models.JSONField(null=True, blank=True)
+    knowledge      = models.JSONField(null=True, blank=True)
+    skills         = models.JSONField(null=True, blank=True)
+    behaviors      = models.JSONField(null=True, blank=True)
+    learning_style = models.JSONField(null=True, blank=True)
+
+    # Career path
+    career_recommendations = models.JSONField(null=True, blank=True)
+    skills_to_develop      = models.JSONField(null=True, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         db_table = 'self_assessment_quiz_responses'
-        ordering = ['-submitted_at', '-id']
+        ordering = ['-updated_at']
 
     def __str__(self):
-        return f'{self.assessment_type} / {self.learner_email or self.learner_id or self.id}'
+        return f'{self.learner_email or self.learner_id or self.id}'

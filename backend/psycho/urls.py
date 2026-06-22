@@ -9,4 +9,5 @@ urlpatterns = [
     path('assessment/questions/',    views.assessment_questions,   name='assessment-questions'),
     path('assessment/submit/',       views.assessment_submit,      name='assessment-submit'),
     path('assessment/save/',         views.assessment_save,        name='assessment-save'),
+    path('new-cycle/',               views.new_assessment_cycle,   name='new-assessment-cycle'),
 ]

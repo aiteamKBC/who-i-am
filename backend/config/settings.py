@@ -71,6 +71,11 @@ USER_DATABASE_URL = os.environ.get('USER_DATABASE_URL', '')
 if USER_DATABASE_URL:
     DATABASES['users'] = _postgres_config_from_url(USER_DATABASE_URL)
 
+# AiTeamKBC — source-of-truth learner database (aptem_auto_extracting)
+APTEM_DATABASE_URL = os.environ.get('APTEM_DATABASE_URL', '')
+if APTEM_DATABASE_URL:
+    DATABASES['aptem'] = _postgres_config_from_url(APTEM_DATABASE_URL)
+
 # Table + columns to read the learner identity from. Column names are
 # case-sensitive (quoted) in the KBC users database.
 KBC_USERS_TABLE = os.environ.get('KBC_USERS_TABLE', 'kbc_users_data')
@@ -117,34 +122,10 @@ AUTH_USER_TABLES = [
     if table.strip()
 ]
 
-# ── n8n ───────────────────────────────────────────────────────────────────────
-N8N_CAREER_WEBHOOK_URL = os.environ.get(
-    'N8N_CAREER_WEBHOOK_URL',
-    'https://n8n.srv943390.hstgr.cloud/webhook/2bbf6b68-1fd2-4ece-a78c-5c622a9584d4-psychol ogical'
-)
-N8N_ASSESSMENT_WEBHOOK_URL = os.environ.get(
-    'N8N_ASSESSMENT_WEBHOOK_URL',
-    N8N_CAREER_WEBHOOK_URL
-)
-N8N_ASSESSMENT_WEBHOOK_TIMEOUT = int(os.environ.get('N8N_ASSESSMENT_WEBHOOK_TIMEOUT', 30))
-def _assessment_webhook_url(env_name):
-    return os.environ.get(env_name) or N8N_ASSESSMENT_WEBHOOK_URL
+# ── OpenAI ────────────────────────────────────────────────────────────────────
+OPENAI_API_KEY = os.environ.get('OPENAI_API_KEY', '')
+OPENAI_MODEL   = os.environ.get('OPENAI_MODEL', 'gpt-4o')
 
-N8N_ASSESSMENT_WEBHOOK_URLS = {
-    'wellbeing': _assessment_webhook_url('N8N_WELLBEING_WEBHOOK_URL'),
-    'psychological': _assessment_webhook_url('N8N_PSYCHOLOGICAL_WEBHOOK_URL'),
-    'personality': _assessment_webhook_url('N8N_PERSONALITY_WEBHOOK_URL'),
-    'career': _assessment_webhook_url('N8N_CAREER_ASSESSMENT_WEBHOOK_URL'),
-    'riasec': _assessment_webhook_url('N8N_RIASEC_WEBHOOK_URL'),
-    'ei': _assessment_webhook_url('N8N_EI_WEBHOOK_URL'),
-    'work': _assessment_webhook_url('N8N_WORK_WEBHOOK_URL'),
-    'cognitive': _assessment_webhook_url('N8N_COGNITIVE_WEBHOOK_URL'),
-    'logical': _assessment_webhook_url('N8N_LOGICAL_WEBHOOK_URL'),
-    'knowledge': _assessment_webhook_url('N8N_KNOWLEDGE_WEBHOOK_URL'),
-    'skills': _assessment_webhook_url('N8N_SKILLS_WEBHOOK_URL'),
-    'behaviors': _assessment_webhook_url('N8N_BEHAVIORS_WEBHOOK_URL'),
-    'learning_style': _assessment_webhook_url('N8N_LEARNING_STYLE_WEBHOOK_URL'),
-}
 ASSESSMENT_QUIZ_LINKS = {
     'wellbeing': 'https://kentbusinesscollege.org/self_assessment_quiz/?type=wellbeing',
     'psychological': 'https://kentbusinesscollege.org/self_assessment_quiz/?type=psychological',

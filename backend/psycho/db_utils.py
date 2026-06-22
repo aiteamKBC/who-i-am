@@ -90,6 +90,46 @@ def get_aptem_learner_by_email(email: str) -> AptemLearner | None:
     return None
 
 
+def get_learner_from_aptem_db(email: str) -> AptemLearner | None:
+    """
+    Look up a learner from the AiTeamKBC database (aptem_auto_extracting table).
+    Columns: ID (bigint), FullName (text), Email (text).
+    This is the primary source of truth for learner identity.
+    """
+    lookup_email = (email or '').strip()
+    if not lookup_email:
+        return None
+
+    if 'aptem' not in connections.databases:
+        return None
+
+    conn = connections['aptem']
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                '''
+                SELECT "ID", "FullName", "Email"
+                FROM aptem_auto_extracting
+                WHERE lower("Email") = lower(%s)
+                LIMIT 1
+                ''',
+                [lookup_email],
+            )
+            row = cur.fetchone()
+    except Exception:
+        return None
+
+    if not row:
+        return None
+
+    learner_id, full_name, matched_email = row
+    return AptemLearner(
+        aptem_id=learner_id,
+        full_name=full_name or '',
+        email=matched_email or lookup_email,
+    )
+
+
 def get_kbc_user_by_email(email: str) -> AptemLearner | None:
     """
     Resolve a learner from the external KBC users database (`kbc_users_data`),
