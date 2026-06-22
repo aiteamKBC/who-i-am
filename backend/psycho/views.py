@@ -434,7 +434,9 @@ def _select_questions_for_quiz(quiz_type: str, questions):
     for group_key in sorted(grouped):
         selected.extend(grouped[group_key][:limit])
 
-    return selected[:15]
+    num_dimensions = len(LABEL_KEY_MAP.get(quiz_type, {}))
+    total_cap = limit * num_dimensions if num_dimensions else 15
+    return selected[:total_cap]
 
 
 def _build_scores_from_answers(quiz_type: str, questions, answers: dict):
