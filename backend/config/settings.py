@@ -8,7 +8,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = os.environ.get('SECRET_KEY', 'dev-secret-change-in-production')
 DEBUG = os.environ.get('DEBUG', 'False') == 'True'
-ALLOWED_HOSTS = os.environ.get('ALLOWED_HOSTS', 'localhost').split(',')
+ALLOWED_HOSTS = [host.strip() for host in os.environ.get('ALLOWED_HOSTS', 'localhost').split(',') if host.strip()]
 
 INSTALLED_APPS = [
     'django.contrib.contenttypes',
@@ -99,8 +99,15 @@ REST_FRAMEWORK = {
 }
 
 # ── CORS ─────────────────────────────────────────────────────────────────────
-FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://localhost:5173')
-CORS_ALLOWED_ORIGINS = [FRONTEND_URL]
+FRONTEND_URL = os.environ.get(
+    'FRONTEND_URL',
+    'http://localhost:5173' if DEBUG else 'https://who-i-am.kentbusinesscollege.net',
+)
+CORS_ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get('CORS_ALLOWED_ORIGINS', FRONTEND_URL).split(',')
+    if origin.strip()
+]
 CORS_ALLOW_CREDENTIALS = True
 PUBLIC_DASHBOARD_ENABLED = os.environ.get(
     'PUBLIC_DASHBOARD_ENABLED',
@@ -111,7 +118,14 @@ PUBLIC_DASHBOARD_ENABLED = os.environ.get(
 AZURE_CLIENT_ID     = os.environ.get('AZURE_CLIENT_ID', '')
 AZURE_CLIENT_SECRET = os.environ.get('AZURE_CLIENT_SECRET', '')
 AZURE_TENANT_ID     = os.environ.get('AZURE_TENANT_ID', '')
-AZURE_REDIRECT_URI  = os.environ.get('AZURE_REDIRECT_URI', '')
+AZURE_REDIRECT_URI  = os.environ.get(
+    'AZURE_REDIRECT_URI',
+    'http://localhost:8000/api/auth/callback/' if DEBUG else '',
+)
+MS_REDIRECT_URI     = os.environ.get(
+    'MS_REDIRECT_URI',
+    'http://localhost:8000/api/accounts/callback' if DEBUG else '',
+)
 
 # ── JWT ───────────────────────────────────────────────────────────────────────
 JWT_SECRET_KEY   = os.environ.get('JWT_SECRET_KEY', SECRET_KEY)

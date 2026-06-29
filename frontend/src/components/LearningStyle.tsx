@@ -23,6 +23,12 @@ const STYLE_ROWS = [
   { key: 'kinesthetic',     label: 'Kinesthetic',     color: '#ef4b67' },
 ] as const;
 
+function formatLearningAxisLabel(name: string) {
+  if (name === 'Reading/Writing') return 'Reading\nWriting';
+  if (name === 'Kinesthetic') return 'Kinesth.';
+  return name;
+}
+
 export function LearningStyle({ block, titleTone = 'blue', themeMode = 'light', onStartQuiz }: Props) {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -36,9 +42,11 @@ export function LearningStyle({ block, titleTone = 'blue', themeMode = 'light', 
   useEffect(() => {
     if (!ref.current || !hasData) return;
 
-    const chart  = echarts.init(ref.current);
+    const chart  = echarts.init(ref.current, undefined, {
+      devicePixelRatio: Math.max(window.devicePixelRatio || 1, 2),
+    });
     const isDark = themeMode === 'dark';
-    const textColor  = isDark ? '#e8eefc' : '#33415f';
+    const textColor  = isDark ? '#f3f7ff' : '#24324a';
     const areaColor  = isDark ? 'rgba(90,44,160,0.25)' : 'rgba(90,44,160,0.15)';
     const lineColor  = '#5a2ca0';
     const splitColor = isDark ? 'rgba(148,163,184,0.18)' : 'rgba(90,44,160,0.12)';
@@ -49,10 +57,13 @@ export function LearningStyle({ block, titleTone = 'blue', themeMode = 'light', 
       animationEasing: 'cubicOut',
       tooltip: {
         trigger: 'item',
+        appendToBody: true,
+        confine: false,
         backgroundColor: 'rgba(23,42,85,0.95)',
         borderWidth: 0,
         borderRadius: 8,
         textStyle: { color: '#fff', fontWeight: 700 },
+        extraCssText: 'z-index: 9999; pointer-events: none; box-shadow: 0 14px 32px rgba(15,23,42,0.24);',
         formatter: (params: { name: string; value: number[] }) => {
           return STYLE_ROWS.map((row, i) =>
             `<span style="color:${row.color}">●</span> ${row.label}: <b>${params.value[i]}%</b>`
@@ -61,9 +72,21 @@ export function LearningStyle({ block, titleTone = 'blue', themeMode = 'light', 
       },
       radar: {
         indicator: STYLE_ROWS.map(row => ({ name: row.label, max: 100 })),
+        center: ['50%', '50%'],
+        radius: '41%',
         shape: 'polygon',
         splitNumber: 4,
-        axisName: { color: textColor, fontSize: 12, fontWeight: 700 },
+        axisNameGap: 10,
+        axisName: {
+          color: textColor,
+          fontSize: 12,
+          fontWeight: 900,
+          lineHeight: 15,
+          padding: [2, 3],
+          textBorderColor: isDark ? 'rgba(17,24,39,0.85)' : 'rgba(255,255,255,0.95)',
+          textBorderWidth: 3,
+          formatter: formatLearningAxisLabel,
+        },
         splitLine:  { lineStyle: { color: splitColor } },
         splitArea:  { show: false },
         axisLine:   { lineStyle: { color: splitColor } },

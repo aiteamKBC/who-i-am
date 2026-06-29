@@ -32,6 +32,57 @@ function computeOverall(scores: Record<string, ScoreItem>, keys: string[]) {
   return { mean, level: meanToLevel(mean) };
 }
 
+const CHART_LABEL_OVERRIDES: Record<string, string> = {
+  'Career Autonomy': 'Career\nAutonomy',
+  'Personal Resilience': 'Personal\nResilience',
+  'Sentence Correction': 'Sentence\nCorrection',
+  'Critical Reasoning': 'Critical\nReasoning',
+  'Reading Comprehension': 'Reading\nCompreh.',
+  'Verbal Intelligence': 'Verbal\nIntel.',
+  'Memory & Cognitive Speed': 'Memory &\nCog. Speed',
+  'Numerical Reasoning': 'Numerical\nReasoning',
+  'Data Interpretation': 'Data\nInterp.',
+  'Marketing Concepts': 'Marketing\nConcepts',
+  'Business Awareness': 'Business\nAwareness',
+  'Market Research': 'Market\nResearch',
+  'Products & Channels': 'Products &\nChannels',
+  'Digital Marketing': 'Digital\nMarketing',
+  'Campaign Planning': 'Campaign\nPlanning',
+  'Communication': 'Comms',
+  'Project Management': 'Project\nManagement',
+  'Marketing Tools': 'Marketing\nTools',
+  'Agility & Adaptability': 'Agility &\nAdapt.',
+  'Creativity & Innovation': 'Creativity\n& Innovation',
+  'Collaboration & Teamwork': 'Collab.\n& Teamwork',
+  'Self-Awareness': 'Self\nAwareness',
+  'Self-Management': 'Self\nMgmt',
+  'Social Awareness': 'Social\nAwareness',
+  'Relationship Management': 'Relationship\nMgmt',
+  'Reading/Writing': 'Reading\nWriting',
+};
+
+function formatAxisLabel(name: string) {
+  if (CHART_LABEL_OVERRIDES[name]) return CHART_LABEL_OVERRIDES[name];
+  if (name.length <= 14) return name;
+
+  const words = name.split(/\s+/);
+  const lines: string[] = [];
+  let current = '';
+
+  for (const word of words) {
+    const next = current ? `${current} ${word}` : word;
+    if (next.length <= 14) {
+      current = next;
+      continue;
+    }
+    if (current) lines.push(current);
+    current = word;
+  }
+
+  if (current) lines.push(current);
+  return lines.slice(0, 2).join('\n');
+}
+
 export function RadarChart({ id, keys, labels, scores, overall: storedOverall, themeMode = 'light' }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const overall = storedOverall ?? computeOverall(scores, keys);
@@ -40,12 +91,14 @@ export function RadarChart({ id, keys, labels, scores, overall: storedOverall, t
     if (!ref.current) return;
 
     const el = ref.current;
-    if (el.clientHeight === 0) el.style.height = '245px';
+    if (el.clientHeight === 0) el.style.height = '315px';
 
-    const chart = echarts.init(el);
+    const chart = echarts.init(el, undefined, {
+      devicePixelRatio: Math.max(window.devicePixelRatio || 1, 2),
+    });
     const values = keys.map(k => Number(scores[k]?.mean ?? 0));
     const isDark = themeMode === 'dark';
-    const chartText = isDark ? '#e8eefc' : '#6b7280';
+    const chartText = isDark ? '#f3f7ff' : '#33415f';
     const gridLine = isDark ? 'rgba(148,163,184,0.22)' : 'rgba(90,44,160,0.13)';
     const splitFill = isDark
       ? ['rgba(31,41,63,0.88)', 'rgba(17,24,39,0.84)']
@@ -61,11 +114,14 @@ export function RadarChart({ id, keys, labels, scores, overall: storedOverall, t
       animationEasingUpdate: 'cubicOut',
       tooltip: {
         trigger: 'item',
+        appendToBody: true,
+        confine: false,
         backgroundColor: 'rgba(23,42,85,0.95)',
         borderWidth: 0,
         borderRadius: 8,
         padding: [10, 12],
         textStyle: { color: '#fff', fontSize: 12, fontWeight: 600 },
+        extraCssText: 'z-index: 9999; pointer-events: none; box-shadow: 0 14px 32px rgba(15,23,42,0.24);',
         formatter: () =>
           keys.map((k, i) => {
             const s = scores[k];
@@ -75,13 +131,18 @@ export function RadarChart({ id, keys, labels, scores, overall: storedOverall, t
       radar: {
         center: ['50%', '50%'],
         indicator: labels.map(name => ({ name, max: 5 })),
-        radius: '62%',
+        radius: '41%',
         splitNumber: 5,
+        axisNameGap: 10,
         axisName: {
           color: chartText,
-          fontSize: 11,
-          fontWeight: 800,
-          padding: [4, 6],
+          fontSize: 12,
+          fontWeight: 900,
+          lineHeight: 15,
+          padding: [2, 4],
+          textBorderColor: isDark ? 'rgba(17,24,39,0.85)' : 'rgba(255,255,255,0.95)',
+          textBorderWidth: 3,
+          formatter: formatAxisLabel,
         },
         axisLine: {
           lineStyle: { color: gridLine },

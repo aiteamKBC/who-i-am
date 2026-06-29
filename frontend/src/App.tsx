@@ -14,8 +14,8 @@ function getLearnerEmail(): string {
 export default function App() {
   // The dashboard is only reachable via the "Login to Student Dashboard"
   // redirect, which carries the learner's email in the URL. Without an email,
-  // send the visitor back to the main Kent site.
-  if (!getLearnerEmail()) {
+  // send the visitor back to the main Kent site in production.
+  if (!import.meta.env.DEV && !getLearnerEmail()) {
     if (typeof window !== 'undefined') {
       window.location.replace(KENT_SITE_URL);
     }
